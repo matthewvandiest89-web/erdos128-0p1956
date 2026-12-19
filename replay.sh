@@ -66,10 +66,18 @@ do_lake() {
     cd "$here/lake"
     log "lake exe cache get (Mathlib oleans; about 5 GB download on a clean machine)"
     lake exe cache get 2>&1 | tail -3 | tee -a "$BUILD/replay.log"
-    log "lake build E128 (284 modules; whole build in one scope, MemoryMax=${BUDGET_GB}G)"
-    if ! scoped "$BUDGET_GB" lake build E128 > "$BUILD/lake_build.log" 2>&1; then
-      tail -20 "$BUILD/lake_build.log"; log 'lake build failed'; exit 1
-    fi
+    # One module at a time in manifest (topological) order: a single `lake build E128` runs many
+    # lean processes at once and was OOM-killed at 19 GB on a 21.5 GB machine.
+    local cap=${LAKE_CAP_GB:-$BUDGET_GB} k=0 n; n=$(lake_mods | wc -l)
+    log "lake build of the $n E128 modules, one at a time (MemoryMax=${cap}G each)"
+    : > "$BUILD/lake_build.log"
+    for m in $(lake_mods); do
+      k=$((k+1))
+      if ! scoped "$cap" lake build "+$m:olean" >> "$BUILD/lake_build.log" 2>&1; then
+        tail -20 "$BUILD/lake_build.log"; log "lake build failed at $m ($k/$n)"; exit 1
+      fi
+      (( k % 25 == 0 )) && log "lake: $k/$n built"
+    done
     tail -2 "$BUILD/lake_build.log"
     ! grep -Eq "declaration uses 'sorry'|error:" "$BUILD/lake_build.log" || { log 'lake build reports sorry/error'; exit 1; }
   else
