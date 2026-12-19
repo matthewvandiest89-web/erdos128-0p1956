@@ -1,0 +1,5 @@
+build/
+scratch_build/
+lake/.lake/
+*.olean
+*.ilean

@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+# Replay the Lean proof of the bound 0.1956 for Erdős problem #128 from source.
+#
+#   bash replay.sh            # = sums + lake + bundle + final
+#   bash replay.sh sums       # check SHA256SUMS
+#   bash replay.sh lake       # Mathlib cache + `lake build` of the 284 E128 library modules
+#   bash replay.sh bundle     # compile the 1278 bundle modules with plain `lean -o` into $BUILD
+#   bash replay.sh final      # `#print axioms` of the final theorems (needs bundle)
+#   bash replay.sh plan       # print the expected wall time (nothing is compiled)
+# Every stage is resumable: finished modules (matching .ok) are skipped.
+#
+# Environment (all optional):
+#   WORKERS=2        parallel Lean processes, 1..MAX_WORKERS (MAX_WORKERS=3)
+#   BUDGET_GB=19     the MemoryMax caps of the running modules add up to at most this
+#   CAP_MIN_GB=6     smallest per-process cap; CAP_MAX_GB=20 largest (HF3Key1 peaks at 18.5 GiB)
+#   MIN_FREE_GB=8    a new process starts only if MemAvailable >= this (and >= its cap + 1)
+#   TIMEOUT=14400    seconds per module
+#   BUILD=./build    output directory for the bundle .olean/.log/.ok files
+#   LAKE_PROJECT     lake project providing Mathlib + E128 (default ./lake).  An existing project
+#                    may be given instead (same lean-toolchain and lake-manifest.json, byte-identical
+#                    E128 sources are checked); it is then only checked, not built (`--no-build`).
+#   ONLY="A B"       compile only these bundle modules and their dependencies
+#   NO_SCOPE=1       run without systemd memory scopes (refused unless also FORCE=1)
+#   FORCE=1          start even if another lean/lake process is running
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+export PATH="$HOME/.elan/bin:$PATH"
+mode=${1:-all}
+case "$mode" in all|sums|lake|bundle|final|plan) ;; *) sed -n 2,26p "$0"; exit 2 ;; esac
+WORKERS=${WORKERS:-2}; MAX_WORKERS=${MAX_WORKERS:-3}; BUDGET_GB=${BUDGET_GB:-19}
+CAP_MIN_GB=${CAP_MIN_GB:-6}; CAP_MAX_GB=${CAP_MAX_GB:-20}; MIN_FREE_GB=${MIN_FREE_GB:-8}
+TIMEOUT=${TIMEOUT:-14400}; BUILD=${BUILD:-$here/build}; LAKE_PROJECT=${LAKE_PROJECT:-$here/lake}
+[[ "$WORKERS" =~ ^[0-9]+$ ]] && (( WORKERS >= 1 && WORKERS <= MAX_WORKERS && MAX_WORKERS <= 3 )) \
+  || { echo "WORKERS must be 1..3"; exit 2; }
+drv=(python3 -B "$here/tools/replay_driver.py" --pkg "$here" --build "$BUILD" --workers "$WORKERS"
+     --budget "$BUDGET_GB" --cap-min "$CAP_MIN_GB" --cap-max "$CAP_MAX_GB" --min-free "$MIN_FREE_GB"
+     --timeout "$TIMEOUT")
+if [[ "$mode" == plan ]]; then "${drv[@]}" --simulate; exit 0; fi
+
+if [[ -z "${FORCE:-}" ]] && { pgrep -x lean >/dev/null || pgrep -x lake >/dev/null; }; then
+  echo 'another lean/lake process is running: not starting (FORCE=1 overrides)'; exit 2
+fi
+mkdir -p "$BUILD"
+exec 9>"$BUILD/replay.lock"
+flock -n 9 || { echo "another replay.sh is using $BUILD"; exit 2; }
+log() { echo "$(date '+%F %T') $*" | tee -a "$BUILD/replay.log"; }
+
+do_sums() {
+  log "checking SHA256SUMS"
+  (cd "$here" && sha256sum -c --quiet SHA256SUMS) || { log 'SHA256SUMS mismatch'; exit 1; }
+  log "SHA256SUMS OK"
+}
+
+# run a command in its own memory scope (unless NO_SCOPE=1 FORCE=1)
+scoped() {
+  local g=$1; shift
+  if [[ -n "${NO_SCOPE:-}" ]]; then "$@"
+  else systemd-run --user --scope -q -p MemoryMax="${g}G" -p MemorySwapMax=0 "$@"; fi
+}
+
+lake_mods() { awk -F'\t' '$2=="lake"{print $1}' "$here/manifest.tsv"; }
+
+do_lake() {
+  command -v lake >/dev/null || { echo 'lake not found: install elan (https://github.com/leanprover/elan)'; exit 2; }
+  if [[ "$(cd "$LAKE_PROJECT" && pwd)" == "$here/lake" ]]; then
+    cd "$here/lake"
+    log "lake exe cache get (Mathlib oleans; about 5 GB download on a clean machine)"
+    lake exe cache get 2>&1 | tail -3 | tee -a "$BUILD/replay.log"
+    log "lake build E128 (284 modules; whole build in one scope, MemoryMax=${BUDGET_GB}G)"
+    if ! scoped "$BUDGET_GB" lake build E128 > "$BUILD/lake_build.log" 2>&1; then
+      tail -20 "$BUILD/lake_build.log"; log 'lake build failed'; exit 1
+    fi
+    tail -2 "$BUILD/lake_build.log"
+    ! grep -Eq "declaration uses 'sorry'|error:" "$BUILD/lake_build.log" || { log 'lake build reports sorry/error'; exit 1; }
+  else
+    log "using existing lake project $LAKE_PROJECT (checked, not built)"
+    for f in lean-toolchain lake-manifest.json; do
+      cmp -s <(tr -d '\r' < "$here/lake/$f") <(tr -d '\r' < "$LAKE_PROJECT/$f") \
+        || { log "$f of $LAKE_PROJECT differs from lake/$f"; exit 1; }
+    done
+    awk -F'\t' '$2=="lake"{print $4"  "$3}' "$here/manifest.tsv" | sed 's#  lake/#  #' \
+      | (cd "$LAKE_PROJECT" && sha256sum -c --quiet -) || { log "E128 sources of $LAKE_PROJECT differ"; exit 1; }
+    (cd "$LAKE_PROJECT" && lake build --no-build $(lake_mods | sed 's/^/+/; s/$/:olean/') >/dev/null) \
+      || { log "the E128 modules of $LAKE_PROJECT are not built: run lake build there"; exit 1; }
+  fi
+  log "lake part OK"
+}
+
+setup_env() {
+  LEAN=$(cd "$LAKE_PROJECT" && { elan which lean 2>/dev/null || lake env which lean; })
+  "$LEAN" --version | grep -q 'version 4.37.0-rc2' || { echo "wrong lean: $($LEAN --version)"; exit 2; }
+  export LEAN_PATH="$BUILD:$(cd "$LAKE_PROJECT" && lake env printenv LEAN_PATH)"
+  ulimit -s 262144 || true
+  scope=1
+  if [[ -n "${NO_SCOPE:-}" ]]; then
+    [[ -n "${FORCE:-}" ]] || { echo 'NO_SCOPE needs FORCE=1 (memory caps are then not enforced)'; exit 2; }
+    scope=0
+  else
+    systemd-run --user --scope -q -p MemoryMax=1G -p MemorySwapMax=0 true \
+      || { echo 'systemd user scopes unavailable (WSL: enable systemd in /etc/wsl.conf); NO_SCOPE=1 FORCE=1 to run without caps'; exit 2; }
+  fi
+}
+
+do_bundle() {
+  setup_env
+  log "bundle: $(awk -F'\t' '$2=="bundle"' "$here/manifest.tsv" | wc -l) modules, WORKERS=$WORKERS, LEAN=$LEAN"
+  free -g | sed -n 1,2p
+  "${drv[@]}" --lean "$LEAN" --scope "$scope" --only "${ONLY:-}" && code=0 || code=$?
+  log "bundle exit $code"
+  (( code == 0 )) || exit $code
+}
+
+do_final() {
+  setup_env
+  [[ -f "$BUILD/HF3Literal.olean" && -f "$BUILD/HF3Literal.ok" ]] || { echo 'HF3Literal not built: run bundle first'; exit 2; }
+  log "final: #print axioms"
+  cd "$here"
+  scoped "$CAP_MAX_GB" "$LEAN" -j1 -s262144 check/Axioms.lean > "$BUILD/Axioms.log" 2>&1 || { cat "$BUILD/Axioms.log"; log 'final check FAILED'; exit 1; }
+  cat "$BUILD/Axioms.log"
+  python3 - "$BUILD/Axioms.log" <<'PY'
+import re, sys
+t = open(sys.argv[1], encoding="utf-8").read()
+want = ["E128.HF3.erdos128_sparse_01956", "E128.HF3.erdos128_sparse_nat_01956", "E128.HF3.bound"]
+ok = True
+for n in want:
+    m = re.search(r"'%s' depends on axioms: \[([^\]]*)\]" % re.escape(n), t)
+    ax = sorted(x.strip() for x in m.group(1).split(",")) if m else None
+    good = ax is not None and set(ax) <= {"propext", "Classical.choice", "Quot.sound"}
+    print(("OK   " if good else "BAD  ") + n + " : " + (", ".join(ax) if ax else "no axiom line"))
+    ok &= good
+if re.search(r"error|sorry", t):
+    print("BAD  error/sorry in output"); ok = False
+sys.exit(0 if ok else 1)
+PY
+  log "FINAL OK: the theorems depend only on propext, Classical.choice, Quot.sound"
+}
+
+case "$mode" in
+  sums) do_sums ;;
+  lake) do_lake ;;
+  bundle) do_bundle ;;
+  final) do_final ;;
+  all) do_sums; do_lake; do_bundle; do_final ;;
+esac
