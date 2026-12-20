@@ -94,7 +94,7 @@ Stages, each resumable:
 | stage | what it does |
 |---|---|
 | `sums` | `sha256sum -c SHA256SUMS` |
-| `lake` | in `lake/`: `lake exe cache get` (Mathlib oleans), then `lake build E128` (the 284 needed E128 library modules), in one memory scope |
+| `lake` | in `lake/`: `lake exe cache get` (Mathlib oleans), then the 284 needed E128 library modules one at a time in topological order, each in its own memory scope: `lake build +M:olean`, and from the first module where that fails (lake itself needed more than 17 GB at `E128.L29Keys`) plain `lake env lean -R . -o` for that module and all later ones |
 | `bundle` | compiles the 1278 bundle modules of `src/` with plain `lean -j1 -o` in topological order into `build/`, with `LEAN_PATH = build : <lake env LEAN_PATH>` |
 | `final` | runs `check/Axioms.lean` (`#print axioms` of the final theorems) and checks the axiom lists |
 
@@ -129,8 +129,8 @@ Rules of the bundle stage (see `tools/replay_driver.py`):
   - 3 workers: about 20 h.
 
   The big HF3 key modules have to run nearly alone, which is why extra workers help little. Add
-  the Mathlib cache download (about 5 GB) and the `lake build` of the E128 library. That build time was not measured; expect
-  1 to 3 h.
+  the Mathlib cache download (about 5 GB) and the `lake build` of the E128 library. In the clean replay of 19–20 December 2026
+  that stage took about 7.5 h (one module at a time).
 - **Disk.** About 6.5 GB for `build/`, plus about 7 GB for Mathlib and the lake build.
 
 ## 4. Provenance

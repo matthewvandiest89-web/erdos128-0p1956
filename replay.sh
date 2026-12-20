@@ -74,10 +74,22 @@ do_lake() {
     local cap=${LAKE_CAP_GB:-$BUDGET_GB} k=0 n; n=$(lake_mods | wc -l)
     log "lake build of the $n E128 modules, one at a time (MemoryMax=${cap}G each)"
     : > "$BUILD/lake_build.log"
+    # `lake build` keeps the whole dependency job graph in memory; for E128.L29Keys that exceeded 17 GB
+    # while plain `lean` needs about 0.5 GB (note 216L). If `lake build` of a module fails, that module
+    # and every later one are compiled with `lake env lean -R . -o` instead (same sources, same oleans).
+    local direct=0
     for m in $(lake_mods); do
       k=$((k+1))
-      if ! scoped "$cap" lake build "+$m:olean" >> "$BUILD/lake_build.log" 2>&1; then
-        tail -20 "$BUILD/lake_build.log"; log "lake build failed at $m ($k/$n)"; exit 1
+      if (( direct == 0 )); then
+        scoped "$cap" lake build "+$m:olean" >> "$BUILD/lake_build.log" 2>&1 && { (( k % 25 == 0 )) && log "lake: $k/$n built"; continue; }
+        log "lake build of $m failed; compiling it and all later lake modules with plain lean -o"
+        direct=1
+      fi
+      local rel; rel=$(awk -F'\t' -v m="$m" '$1==m{print $3}' "$here/manifest.tsv"); rel=${rel#lake/}
+      mkdir -p ".lake/build/lib/lean/$(dirname "$rel")"
+      if ! scoped "$cap" lake env lean -R . -o ".lake/build/lib/lean/${rel%.lean}.olean" \
+             -i ".lake/build/lib/lean/${rel%.lean}.ilean" "$rel" >> "$BUILD/lake_build.log" 2>&1; then
+        tail -20 "$BUILD/lake_build.log"; log "lean -o failed at $m ($k/$n)"; exit 1
       fi
       (( k % 25 == 0 )) && log "lake: $k/$n built"
     done
