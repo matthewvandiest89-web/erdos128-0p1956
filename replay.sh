@@ -68,6 +68,9 @@ do_lake() {
     lake exe cache get 2>&1 | tail -3 | tee -a "$BUILD/replay.log"
     # One module at a time in manifest (topological) order: a single `lake build E128` runs many
     # lean processes at once and was OOM-killed at 19 GB on a 21.5 GB machine.
+    # Lean elaborates the theorems of a file in parallel threads; with many `decide +kernel` proofs
+    # (E128.L29Keys) that peaked above 17 GB. One thread keeps every module far below the cap.
+    export LEAN_NUM_THREADS=${LEAN_NUM_THREADS:-1}
     local cap=${LAKE_CAP_GB:-$BUDGET_GB} k=0 n; n=$(lake_mods | wc -l)
     log "lake build of the $n E128 modules, one at a time (MemoryMax=${cap}G each)"
     : > "$BUILD/lake_build.log"
