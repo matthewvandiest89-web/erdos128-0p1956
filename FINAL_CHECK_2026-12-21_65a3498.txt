@@ -1,0 +1,32 @@
+2026-12-21 03:19:48 final: #print axioms
+'E128.HF3.erdos128_sparse_01956' depends on axioms: [propext, Classical.choice, Quot.sound]
+'E128.HF3.erdos128_sparse_nat_01956' depends on axioms: [propext, Classical.choice, Quot.sound]
+'E128.HF3.bound' depends on axioms: [propext, Classical.choice, Quot.sound]
+@E128.HF3.erdos128_sparse_01956 : ∀ {V : Type u_1} [inst : Fintype V] [inst_1 : DecidableEq V] (G : SimpleGraph V)
+  [inst_2 : DecidableRel G.Adj],
+  1 ≤ Fintype.card V →
+    G.CliqueFree 3 →
+      2 * ↑G.edgeFinset.card ≤ 1956 / 10000 * ↑(Fintype.card V) ^ 2 →
+        ∃ S, S.card = Fintype.card V / 2 ∧ ↑{e ∈ G.edgeFinset | e ∈ S.sym2}.card ≤ ↑(Fintype.card V) ^ 2 / 50
+@E128.HF3.erdos128_sparse_nat_01956 : ∀ {V : Type u_1} [inst : Fintype V] [inst_1 : DecidableEq V] (G : SimpleGraph V)
+  [inst_2 : DecidableRel G.Adj],
+  1 ≤ Fintype.card V →
+    G.CliqueFree 3 →
+      10000 * (2 * G.edgeFinset.card) ≤ 1956 * Fintype.card V ^ 2 →
+        ∃ S, S.card = Fintype.card V / 2 ∧ 50 * {e ∈ G.edgeFinset | e ∈ S.sym2}.card ≤ Fintype.card V ^ 2
+def E128.L27B.GeneralBound.{u} : ℝ → Prop :=
+fun d =>
+  ∀ {V : Type u} [inst : Fintype V] [DecidableEq V] (G : SimpleGraph V) [inst_2 : DecidableRel G.Adj],
+    (∀ (a b c : V), G.Adj a b → G.Adj b c → ¬G.Adj a c) →
+      ∀ {w : V → ℝ}, (∀ (v : V), 0 ≤ w v) → ∑ v, w v = 1 → E128.avgDeg G w ≤ d → E128.beta G w (1 / 2) ≤ 1 / 50
+OK   E128.HF3.erdos128_sparse_01956 : Classical.choice, Quot.sound, propext
+OK   E128.HF3.erdos128_sparse_nat_01956 : Classical.choice, Quot.sound, propext
+OK   E128.HF3.bound : Classical.choice, Quot.sound, propext
+'Erdos128.erdos_128.variants.density_01956' depends on axioms: [propext, Classical.choice, Quot.sound]
+Erdos128.erdos_128.variants.density_01956 : ∀ (V : Type) [inst : Fintype V] (G : SimpleGraph V),
+  10000 * (2 * G.edgeSet.ncard) ≤ 1956 * Fintype.card V ^ 2 →
+    (∀ (V' : Set V),
+        2 * V'.ncard + 1 ≥ Fintype.card V → 50 * (SimpleGraph.induce V' G).edgeSet.ncard > Fintype.card V ^ 2) →
+      ¬G.CliqueFree 3
+OK   Erdos128.erdos_128.variants.density_01956 : Classical.choice, Quot.sound, propext
+2026-12-21 03:20:32 FINAL OK: the theorems depend only on propext, Classical.choice, Quot.sound
