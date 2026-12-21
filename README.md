@@ -62,6 +62,34 @@ def GeneralBound (d : ℝ) : Prop :=
 `beta`, `cost` and `avgDeg` are defined in `lake/E128/HalfCost.lean` and
 `lake/E128/AvgDegree.lean`.
 
+### In the formal-conjectures wording (file `src/FCErdos128.lean`)
+
+The statement `erdos_128` of `google-deepmind/formal-conjectures`
+(`FormalConjectures/ErdosProblems/128.lean`) reads, verbatim:
+
+```lean
+theorem erdos_128 :
+    ∀ (V : Type) [Fintype V] (G : SimpleGraph V),
+      (∀ V' : Set V, 2 * V'.ncard + 1 ≥ Fintype.card V →
+        50 * (G.induce V').edgeSet.ncard > Fintype.card V ^ 2) → ¬ G.CliqueFree 3
+```
+
+`src/FCErdos128.lean` proves exactly this wording with one extra hypothesis, the density bound
+`2|E| ≤ 0.1956 n²`:
+
+```lean
+theorem Erdos128.erdos_128.variants.density_01956 :
+    ∀ (V : Type) [Fintype V] (G : SimpleGraph V),
+      10000 * (2 * G.edgeSet.ncard) ≤ 1956 * Fintype.card V ^ 2 →
+      (∀ V' : Set V, 2 * V'.ncard + 1 ≥ Fintype.card V →
+        50 * (G.induce V').edgeSet.ncard > Fintype.card V ^ 2) → ¬ G.CliqueFree 3
+```
+
+It follows from `erdos128_sparse_nat_01956` with `V' = S` (then `2·⌊n/2⌋ + 1 ≥ n`), since the edges
+of `G.induce S` inject into the edges of `G` inside `S` via `Sym2.map Subtype.val`. The case
+`n = 0` is handled by `V' = ∅`. `#print axioms` gives `[propext, Classical.choice, Quot.sound]`;
+`replay.sh final` checks this with `check/AxiomsFC.lean`.
+
 ## 2. What is proved, and the axioms
 
 - **No hypotheses remain.** There is no `sorry` and no added `axiom`. Neither `native_decide` nor
@@ -95,8 +123,8 @@ Stages, each resumable:
 |---|---|
 | `sums` | `sha256sum -c SHA256SUMS` |
 | `lake` | in `lake/`: `lake exe cache get` (Mathlib oleans), then the 284 needed E128 library modules one at a time in topological order, each in its own memory scope: `lake build +M:olean`, and from the first module where that fails (lake itself needed more than 17 GB at `E128.L29Keys`) plain `lake env lean -R . -o` for that module and all later ones |
-| `bundle` | compiles the 1278 bundle modules of `src/` with plain `lean -j1 -o` in topological order into `build/`, with `LEAN_PATH = build : <lake env LEAN_PATH>` |
-| `final` | runs `check/Axioms.lean` (`#print axioms` of the final theorems) and checks the axiom lists |
+| `bundle` | compiles the 1279 bundle modules of `src/` with plain `lean -j1 -o` in topological order into `build/`, with `LEAN_PATH = build : <lake env LEAN_PATH>` |
+| `final` | runs `check/Axioms.lean` (`#print axioms` of the final theorems) and `check/AxiomsFC.lean` (the formal-conjectures wording) and checks the axiom lists |
 
 Rules of the bundle stage (see `tools/replay_driver.py`):
 
@@ -161,13 +189,15 @@ Rules of the bundle stage (see `tools/replay_driver.py`):
 
 | path | content |
 |---|---|
-| `src/*.lean` | the 1278 bundle modules (flat; module name = file name) |
+| `src/*.lean` | the 1279 bundle modules (flat; module name = file name): the 1278 modules of the proof plus `FCErdos128` |
 | `lake/` | lake project `e128`: `lakefile.toml`, `lean-toolchain`, `lake-manifest.json`, `E128.lean` (root importing the 284 needed modules), `E128/*.lean` |
-| `check/Axioms.lean` | final `#print axioms` check |
-| `manifest.tsv` | all 1562 modules in topological order: module, kind (`lake`/`bundle`), path, sha256, dependencies, measured peak (GiB) and time (s), origin |
+| `check/Axioms.lean`, `check/AxiomsFC.lean` | final `#print axioms` checks |
+| `manifest.tsv` | all 1563 modules in topological order: module, kind (`lake`/`bundle`), path, sha256, dependencies, measured peak (GiB) and time (s), origin |
 | `SHA256SUMS` | sha256 of every file in the repository |
 | `replay.sh`, `tools/replay_driver.py` | the replay |
 | `lean-toolchain` | the same toolchain pin at the top level |
 | `LICENSE` | MIT |
 
-The final theorems are in `src/HF3Literal.lean`, the last module of `manifest.tsv`.
+The final theorems are in `src/HF3Literal.lean`. The last module of `manifest.tsv`,
+`src/FCErdos128.lean`, restates them in the formal-conjectures wording (origin `pkg:`: written
+directly in this package).

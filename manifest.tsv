@@ -1561,3 +1561,4 @@ L91HtDone	bundle	src/L91HtDone.lean	f39d560946ea0f16df1053e3fe4e1e0711f33f678b79
 L91End	bundle	src/L91End.lean	f14358fbd6166c6bf34f3478c9aa7fce78564118e1bce4765957b3b1555ca56c	L70FiveEnd,L71BaseTwo,L91HtDone	4.58	10.5	R3:B91/check91.83jlzq55/src/L91End.lean
 HF3End	bundle	src/HF3End.lean	436ead355ae37d9b82fbce9bc3d761e118d113c84550b44c2a75ce258e1b9e64	HF3Identity,L91End	4.69	17.2	R3:HF3/src/HF3End.lean
 HF3Literal	bundle	src/HF3Literal.lean	664378bb89190f4546e7833f919a5193350d955f1434d61729475617139651b3	HF3End	4.70	14.2	R3:HF3/src/HF3Literal.lean
+FCErdos128	bundle	src/FCErdos128.lean	806a39642b49f85aa210baf43fd730ea85e25d62122e03d9d92e170ccba680a6	HF3Literal	4.22	99.4	pkg:src/FCErdos128.lean

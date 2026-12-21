@@ -4,8 +4,8 @@
 #   bash replay.sh            # = sums + lake + bundle + final
 #   bash replay.sh sums       # check SHA256SUMS
 #   bash replay.sh lake       # Mathlib cache + `lake build` of the 284 E128 library modules
-#   bash replay.sh bundle     # compile the 1278 bundle modules with plain `lean -o` into $BUILD
-#   bash replay.sh final      # `#print axioms` of the final theorems (needs bundle)
+#   bash replay.sh bundle     # compile the 1279 bundle modules with plain `lean -o` into $BUILD
+#   bash replay.sh final      # `#print axioms` of the final theorems, incl. the formal-conjectures wording (needs bundle)
 #   bash replay.sh plan       # print the expected wall time (nothing is compiled)
 # Every stage is resumable: finished modules (matching .ok) are skipped.
 #
@@ -135,15 +135,29 @@ do_bundle() {
 
 do_final() {
   setup_env
-  [[ -f "$BUILD/HF3Literal.olean" && -f "$BUILD/HF3Literal.ok" ]] || { echo 'HF3Literal not built: run bundle first'; exit 2; }
+  local m
+  for m in HF3Literal FCErdos128; do
+    [[ -f "$BUILD/$m.olean" && -f "$BUILD/$m.ok" ]] || { echo "$m not built: run bundle first"; exit 2; }
+  done
   log "final: #print axioms"
   cd "$here"
-  scoped "$CAP_MAX_GB" "$LEAN" -j1 -s262144 check/Axioms.lean > "$BUILD/Axioms.log" 2>&1 || { cat "$BUILD/Axioms.log"; log 'final check FAILED'; exit 1; }
-  cat "$BUILD/Axioms.log"
-  python3 - "$BUILD/Axioms.log" <<'PY'
+  check_axioms check/Axioms.lean Axioms \
+    E128.HF3.erdos128_sparse_01956 E128.HF3.erdos128_sparse_nat_01956 E128.HF3.bound
+  # the formal-conjectures wording of erdos_128 (sparse range), src/FCErdos128.lean
+  check_axioms check/AxiomsFC.lean AxiomsFC Erdos128.erdos_128.variants.density_01956
+  log "FINAL OK: the theorems depend only on propext, Classical.choice, Quot.sound"
+}
+
+# check_axioms <check file> <log name> <theorem>...: run the check file, require every theorem's
+# `depends on axioms` line to list only propext, Classical.choice, Quot.sound, and no error/sorry
+check_axioms() {
+  local f=$1 lg="$BUILD/$2.log"; shift 2
+  scoped "$CAP_MAX_GB" "$LEAN" -j1 -s262144 "$f" > "$lg" 2>&1 || { cat "$lg"; log "final check $f FAILED"; exit 1; }
+  cat "$lg"
+  python3 - "$lg" "$@" <<'PY' || { log "final check $f FAILED"; exit 1; }
 import re, sys
 t = open(sys.argv[1], encoding="utf-8").read()
-want = ["E128.HF3.erdos128_sparse_01956", "E128.HF3.erdos128_sparse_nat_01956", "E128.HF3.bound"]
+want = sys.argv[2:]
 ok = True
 for n in want:
     m = re.search(r"'%s' depends on axioms: \[([^\]]*)\]" % re.escape(n), t)
@@ -155,7 +169,6 @@ if re.search(r"error|sorry", t):
     print("BAD  error/sorry in output"); ok = False
 sys.exit(0 if ok else 1)
 PY
-  log "FINAL OK: the theorems depend only on propext, Classical.choice, Quot.sound"
 }
 
 case "$mode" in
